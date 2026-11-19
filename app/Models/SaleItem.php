@@ -30,6 +30,7 @@ class SaleItem extends Model
         'tax',
         'total',
         'cost_price',
+        'order_item_id',
     ];
 
     protected $casts = [

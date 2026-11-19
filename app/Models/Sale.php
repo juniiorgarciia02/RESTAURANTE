@@ -48,6 +48,9 @@ class Sale extends Model
         'void_reason',
         'void_type',
         'created_by',
+        'order_id',
+        'waiter_id',
+        'service_charge',
     ];
 
     protected $casts = [
@@ -64,7 +67,18 @@ class Sale extends Model
         'change_amount' => 'decimal:2',
         'balance_due' => 'decimal:2',
         'due_date' => 'date',
+        'service_charge' => 'decimal:2',
     ];
+
+    public function order()
+    {
+        return $this->belongsTo(Order::class);
+    }
+
+    public function waiter()
+    {
+        return $this->belongsTo(User::class, 'waiter_id');
+    }
 
     public function creditNotes()
     {

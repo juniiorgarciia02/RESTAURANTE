@@ -90,7 +90,8 @@ class DgiiReportService
                 '',
                 $this->money($sale->subtotal),
                 $this->money($sale->tax),
-                '', '', '', '', '', '', '',
+                '', '', '', '', '', '',
+                (float) $sale->service_charge > 0 ? $this->money($sale->service_charge) : '', // Monto Propina Legal
                 $this->money($byMethod['cash'] ?? 0),
                 $this->money(($byMethod['transfer'] ?? 0) + ($byMethod['check'] ?? 0)),
                 $this->money($byMethod['card'] ?? 0),

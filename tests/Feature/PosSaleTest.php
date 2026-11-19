@@ -31,7 +31,7 @@ class PosSaleTest extends TestCase
         parent::setUp();
 
         $this->seed(RolesAndPermissionsSeeder::class);
-        CompanySetting::create(['name' => 'Super Prueba', 'rnc' => '131000001']);
+        CompanySetting::create(['inventory_mode' => 'recipes', 'name' => 'Super Prueba', 'rnc' => '131000001']);
 
         $this->cashier = User::factory()->create();
         $this->cashier->assignRole('Supervisor'); // vende, aplica descuentos y anula

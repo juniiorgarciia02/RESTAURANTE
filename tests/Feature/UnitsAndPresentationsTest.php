@@ -35,7 +35,7 @@ class UnitsAndPresentationsTest extends TestCase
         parent::setUp();
 
         $this->seed(RolesAndPermissionsSeeder::class);
-        CompanySetting::create(['name' => 'Super', 'ncf_enabled' => false]);
+        CompanySetting::create(['inventory_mode' => 'recipes', 'name' => 'Super', 'ncf_enabled' => false]);
 
         $this->admin = User::factory()->create();
         $this->admin->assignRole('Administrador');

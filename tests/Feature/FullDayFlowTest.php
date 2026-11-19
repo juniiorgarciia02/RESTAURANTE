@@ -29,7 +29,7 @@ class FullDayFlowTest extends TestCase
     public function test_full_business_day(): void
     {
         $this->seed(RolesAndPermissionsSeeder::class);
-        CompanySetting::create(['name' => 'Super Prueba SRL', 'rnc' => '131123456', 'ncf_enabled' => true]);
+        CompanySetting::create(['inventory_mode' => 'recipes', 'name' => 'Super Prueba SRL', 'rnc' => '131123456', 'ncf_enabled' => true]);
 
         $admin = User::factory()->create();
         $admin->assignRole('Administrador');
@@ -257,7 +257,7 @@ class FullDayFlowTest extends TestCase
     private function basicSetup(): array
     {
         $this->seed(RolesAndPermissionsSeeder::class);
-        CompanySetting::create(['name' => 'Super', 'ncf_enabled' => false]);
+        CompanySetting::create(['inventory_mode' => 'recipes', 'name' => 'Super', 'ncf_enabled' => false]);
 
         $admin = User::factory()->create();
         $admin->assignRole('Administrador');

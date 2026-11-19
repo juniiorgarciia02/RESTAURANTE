@@ -33,7 +33,7 @@ class ReturnsAndAccountsTest extends TestCase
         parent::setUp();
 
         $this->seed(RolesAndPermissionsSeeder::class);
-        CompanySetting::create(['name' => 'Super', 'ncf_enabled' => true]);
+        CompanySetting::create(['inventory_mode' => 'recipes', 'name' => 'Super', 'ncf_enabled' => true]);
 
         foreach (['B01', 'B02', 'B04'] as $type) {
             NcfSequence::create([

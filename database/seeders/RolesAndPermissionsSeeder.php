@@ -24,6 +24,15 @@ class RolesAndPermissionsSeeder extends Seeder
             'sales.return' => 'Devoluciones (notas de crédito)',
             'customers.manage' => 'Gestionar clientes',
         ],
+        'Restaurante' => [
+            'orders.take' => 'Tomar pedidos (mesero)',
+            'orders.all' => 'Ver y atender cuentas de otros meseros',
+            'orders.bill' => 'Cobrar cuentas en caja',
+            'orders.cancel' => 'Anular platos ya enviados y cuentas',
+            'orders.waive_service' => 'Quitar la propina legal',
+            'kitchen.view' => 'Pantalla de cocina y bar',
+            'dining.manage' => 'Mesas, áreas y modificadores',
+        ],
         'Cuentas' => [
             'receivables.manage' => 'Cuentas por cobrar (abonos de clientes)',
             'payables.manage' => 'Cuentas por pagar (pagos a suplidores)',
@@ -81,9 +90,27 @@ class RolesAndPermissionsSeeder extends Seeder
             'sales.create',
             'cash.operate',
             'customers.manage',
+            'orders.take',
+            'orders.all',
+            'orders.bill',
+        ]);
+
+        $seedRole('Mesero', [
+            'orders.take',
+        ]);
+
+        // Cocina y bar: solo la pantalla de comandas
+        $seedRole('Cocina', [
+            'kitchen.view',
         ]);
 
         $seedRole('Supervisor', [
+            'orders.take',
+            'orders.all',
+            'orders.bill',
+            'orders.cancel',
+            'orders.waive_service',
+            'kitchen.view',
             'dashboard.view',
             'sales.create',
             'sales.view',

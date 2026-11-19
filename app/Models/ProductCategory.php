@@ -10,12 +10,19 @@ class ProductCategory extends Model
 
     protected array $uppercase = ['name', 'description'];
 
+    /** Dónde se preparan los productos: a qué pantalla o impresora va la comanda */
+    public const STATIONS = [
+        'kitchen' => 'Cocina',
+        'bar' => 'Bar',
+        'none' => 'No se prepara (se entrega directo)',
+    ];
+
     protected $fillable = [
- 
         'name',
         'description',
-        'active'
-
+        'active',
+        'station',
+        'sort',
     ];
 
     public function products()

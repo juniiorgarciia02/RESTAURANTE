@@ -25,10 +25,38 @@ use Illuminate\Validation\ValidationException;
  */
 class SaleService
 {
+    /**
+     * true solo mientras factura un pedido (OrderBillingService): ahí el precio de cada línea
+     * viene del pedido (plato + modificadores), calculado en el servidor, nunca del navegador.
+     */
+    private bool $fromOrder = false;
+
     public function __construct(
         private NcfService $ncfService,
         private InventoryService $inventory,
     ) {
+    }
+
+    /**
+     * Factura líneas de un pedido del restaurante. Además de lo de create():
+     *   items.*: order_price, description, order_item_id, modifier_ids
+     *   order_id, waiter_id, service_charge_rate (propina legal, % sobre el subtotal sin ITBIS)
+     */
+    public function createForOrder(array $data, CashSession $session, User $user): Sale
+    {
+        $this->fromOrder = true;
+
+        try {
+            return $this->create($data, $session, $user);
+        } finally {
+            $this->fromOrder = false;
+        }
+    }
+
+    /** Propina legal: % sobre el consumo sin ITBIS (el ITBIS no lleva propina) */
+    public static function serviceCharge(float $subtotal, float $rate): float
+    {
+        return $rate > 0 ? round($subtotal * $rate / 100, 2) : 0.0;
     }
 
     /**
@@ -100,9 +128,12 @@ class SaleService
 
             $lines = $this->priceLines($rawItems, $products, $pricingCustomer, $user);
 
-            // Stock en unidad base (se suma por producto por si aparece en varias líneas)
-            if (!$settings->allow_negative_stock) {
-                collect($lines)->groupBy(fn ($l) => $l['product']->id)->each(function ($group) {
+            // Stock en unidad base (se suma por producto por si aparece en varias líneas).
+            // Solo si se lleva inventario, y solo de lo que se vende tal cual: un plato no
+            // se deja de vender porque el sistema crea que falta un ingrediente.
+            if (!$settings->allow_negative_stock && $settings->tracksInventory()) {
+                collect($lines)->filter(fn ($l) => $l['product']->kind === 'direct')
+                    ->groupBy(fn ($l) => $l['product']->id)->each(function ($group) {
                     $product = $group->first()['product'];
                     $needed = round($group->sum('baseQuantity'), 4);
 
@@ -118,6 +149,10 @@ class SaleService
             $tax = round(collect($lines)->sum('tax'), 2);
             $subtotal = round(collect($lines)->sum('subtotal'), 2);
             $discountTotal = round(collect($lines)->sum('discount'), 2);
+
+            // Propina legal (solo al facturar un pedido): va aparte del ITBIS y se suma al total
+            $serviceCharge = $this->fromOrder ? self::serviceCharge($subtotal, (float) ($data['service_charge_rate'] ?? 0)) : 0.0;
+            $total = round($total + $serviceCharge, 2);
 
             if ($total <= 0) {
                 throw ValidationException::withMessages(['items' => 'El total de la venta debe ser mayor que cero.']);
@@ -192,6 +227,9 @@ class SaleService
                 'due_date' => $creditAmount > 0 ? now()->addDays((int) $customer->credit_days)->toDateString() : null,
                 'status' => 'completed',
                 'created_by' => $user->id,
+                'order_id' => $this->fromOrder ? ($data['order_id'] ?? null) : null,
+                'waiter_id' => $this->fromOrder ? ($data['waiter_id'] ?? null) : null,
+                'service_charge' => $serviceCharge,
             ]);
 
             $sale->update([
@@ -219,8 +257,9 @@ class SaleService
                 SaleItem::create([
                     'sale_id' => $sale->id,
                     'product_id' => $product->id,
+                    'order_item_id' => $line['orderItemId'],
                     'presentation_id' => $option['presentation_id'],
-                    'description' => $product->name,
+                    'description' => $line['description'] ?? $product->name,
                     'barcode' => $option['barcode'] ?? $product->barcode,
                     'unit' => $option['unit'],
                     'unit_name' => $option['key'] === 'base' ? null : $option['label'],
@@ -240,14 +279,8 @@ class SaleService
                     'cost_price' => $product->cost_price,
                 ]);
 
-                $this->inventory->move(
-                    $product,
-                    -$line['baseQuantity'],
-                    'sale',
-                    'Venta ' . $sale->invoice_number,
-                    $sale,
-                    $user->id
-                );
+                // Según el modo de inventario: nada, el producto, o los ingredientes de la receta
+                $this->inventory->consumeSale($product, $line['baseQuantity'], $sale, 'Venta ' . $sale->invoice_number, $user->id, $line['modifierIds']);
             }
 
             foreach ($payments as $payment) {
@@ -372,6 +405,28 @@ class SaleService
 
             $quantity = round((float) $raw['quantity'], 4);
 
+            // Línea de un pedido: precio del pedido (plato + modificadores). Admite fracciones
+            // al dividir la cuenta (media botella de vino para cada uno).
+            if ($this->fromOrder && isset($raw['order_price'])) {
+                $unitPrice = round((float) $raw['order_price'], 2);
+                $manualDiscount = round(max(0, (float) ($raw['discount'] ?? 0)), 2);
+
+                if ($manualDiscount > 0 && !$user->can('sales.discount')) {
+                    throw ValidationException::withMessages(["items.$index" => 'No tiene permiso para aplicar descuentos.']);
+                }
+
+                $lines[] = [
+                    'product' => $product, 'option' => $option, 'quantity' => $quantity, 'baseQuantity' => $quantity,
+                    'unitPrice' => $unitPrice, 'promotion' => null, 'priceSource' => 'order', 'priceLabel' => null,
+                    'savings' => 0.0, 'manualDiscount' => $manualDiscount, 'regularPrice' => $unitPrice,
+                    'description' => mb_substr((string) ($raw['description'] ?? $product->name), 0, 255),
+                    'orderItemId' => $raw['order_item_id'] ?? null,
+                    'modifierIds' => array_map('intval', (array) ($raw['modifier_ids'] ?? [])),
+                ] + self::calculateLine($quantity, $unitPrice, (float) $product->tax_rate, $manualDiscount);
+
+                continue;
+            }
+
             if ($option['integer'] && floor($quantity) != $quantity) {
                 throw ValidationException::withMessages([
                     "items.$index" => "{$product->name} se vende por " . mb_strtolower($option['label']) . '; la cantidad debe ser entera.',
@@ -454,7 +509,7 @@ class SaleService
             }
 
             $lines[] = compact('product', 'option', 'quantity', 'baseQuantity', 'unitPrice', 'promotion', 'priceSource', 'priceLabel', 'savings', 'manualDiscount')
-                + ['regularPrice' => $regular]
+                + ['regularPrice' => $regular, 'description' => null, 'orderItemId' => null, 'modifierIds' => []]
                 + $calc;
         }
 
@@ -621,21 +676,19 @@ class SaleService
                 $session->assertCashAvailable($cashOut, 'sale');
             }
 
-            $products = Product::whereIn('id', $sale->items->pluck('product_id')->unique())
-                ->orderBy('id')
-                ->lockForUpdate()
-                ->get()
-                ->keyBy('id');
+            // Vuelve al inventario exactamente lo que salió (producto o ingredientes de la receta)
+            $this->inventory->reverseSale($sale, 'void', 'Anulación ' . $sale->invoice_number, $user->id);
 
+            // Lo cobrado de un pedido vuelve a quedar pendiente en la cuenta
             foreach ($sale->items as $item) {
-                $this->inventory->move(
-                    $products[$item->product_id],
-                    (float) $item->base_quantity,
-                    'void',
-                    'Anulación ' . $sale->invoice_number,
-                    $sale,
-                    $user->id
-                );
+                if ($item->order_item_id) {
+                    \App\Models\OrderItem::whereKey($item->order_item_id)->decrement('paid_quantity', (float) $item->quantity);
+                }
+            }
+            // El pedido se reabre (si su mesa no tiene ya otra cuenta abierta)
+            $order = $sale->order_id ? \App\Models\Order::whereKey($sale->order_id)->where('status', 'closed')->first() : null;
+            if ($order && !($order->dining_table_id && \App\Models\Order::open()->where('dining_table_id', $order->dining_table_id)->exists())) {
+                $order->update(['status' => 'open', 'closed_at' => null]);
             }
 
             foreach ($sale->payments as $payment) {

@@ -201,8 +201,13 @@ class CreditNoteService
                 ->get()
                 ->keyBy('id');
 
+            // Restaurante: solo vuelve al inventario lo que se vende tal cual (una cerveza sin abrir),
+            // y solo si se lleva inventario. Un plato servido no se puede devolver al almacén.
+            $tracks = \App\Models\CompanySetting::current()->tracksInventory();
+
             foreach ($noteLines as $line) {
                 $item = $line['item'];
+                $line['restock'] = $line['restock'] && $tracks && $products[$item->product_id]->kind === 'direct';
 
                 CreditNoteItem::create([
                     'credit_note_id' => $note->id,

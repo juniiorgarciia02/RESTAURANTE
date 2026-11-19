@@ -37,7 +37,7 @@ class QuoteTest extends TestCase
         parent::setUp();
 
         $this->seed(RolesAndPermissionsSeeder::class);
-        CompanySetting::create(['name' => 'Super', 'rnc' => '131123456', 'ncf_enabled' => true]);
+        CompanySetting::create(['inventory_mode' => 'recipes', 'name' => 'Super', 'rnc' => '131123456', 'ncf_enabled' => true]);
         foreach (['B01', 'B02', 'B04'] as $type) {
             NcfSequence::create(['ncf_type' => $type, 'range_from' => 1, 'range_to' => 100, 'next_number' => 1, 'expiration_date' => now()->addYear(), 'active' => true]);
         }

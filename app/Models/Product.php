@@ -47,6 +47,16 @@ class Product extends Model
         'min_stock',
         'allow_price_change',
         'active',
+        'kind',
+        'station',
+        'sort',
+    ];
+
+    /** Tipo de producto en el restaurante */
+    public const KINDS = [
+        'dish' => 'Plato o preparado (con receta)',
+        'direct' => 'Se vende tal cual (cerveza, refresco)',
+        'ingredient' => 'Insumo (no se vende)',
     ];
 
     protected $casts = [
@@ -79,6 +89,29 @@ class Product extends Model
     public function promotions()
     {
         return $this->hasMany(Promotion::class);
+    }
+
+    /** Ingredientes del plato (inventario por recetas) */
+    public function recipeItems()
+    {
+        return $this->hasMany(RecipeItem::class);
+    }
+
+    public function modifierGroups()
+    {
+        return $this->belongsToMany(ModifierGroup::class)->withPivot('sort')->orderByPivot('sort');
+    }
+
+    /** Estación donde se prepara: la del producto o la de su categoría */
+    public function getPrepStationAttribute(): string
+    {
+        return $this->station ?: ($this->category?->station ?: 'kitchen');
+    }
+
+    /** Aparece en el menú de meseros y caja (los insumos no se venden) */
+    public function scopeOnMenu($query)
+    {
+        return $query->where('active', true)->where('kind', '!=', 'ingredient');
     }
 
     /** Oferta vigente de cada tipo (si hay varias, la más reciente). */

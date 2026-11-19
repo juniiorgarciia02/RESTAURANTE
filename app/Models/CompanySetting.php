@@ -37,7 +37,34 @@ class CompanySetting extends Model
         'scale_item_code_length',
         'scale_value_type',
         'scale_value_decimals',
+        'inventory_mode',
+        'service_charge_rate',
+        'kitchen_output',
+        'bar_output',
     ];
+
+    /** Inventario: "solo vender" (no lleva existencias) o por recetas */
+    public const INVENTORY_MODES = [
+        'none' => 'Solo vender (sin inventario)',
+        'recipes' => 'Inventario por recetas',
+    ];
+
+    /** Cómo le llegan las comandas a cada estación */
+    public const STATION_OUTPUTS = [
+        'screen' => 'Pantalla',
+        'printer' => 'Impresora',
+        'both' => 'Pantalla e impresora',
+    ];
+
+    public function tracksInventory(): bool
+    {
+        return $this->inventory_mode === 'recipes';
+    }
+
+    public function stationOutput(string $station): string
+    {
+        return (string) ($this->{$station . '_output'} ?? 'screen');
+    }
 
     protected $casts = [
         'ncf_enabled' => 'boolean',
@@ -49,6 +76,7 @@ class CompanySetting extends Model
         'scale_barcode_enabled' => 'boolean',
         'scale_item_code_length' => 'integer',
         'scale_value_decimals' => 'integer',
+        'service_charge_rate' => 'decimal:2',
     ];
 
     /**

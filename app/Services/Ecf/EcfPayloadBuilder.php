@@ -74,6 +74,7 @@ class EcfPayloadBuilder
                 'FechaLimitePago' => $isCredit && $sale->due_date ? $sale->due_date->format('d-m-Y') : null,
                 'TablaFormasPago' => ['FormaDePago' => $paymentForms],
             ]),
+            serviceCharge: (float) $sale->service_charge,
         );
 
         $payload['_meta'] = $this->meta($sale, $sale->total);
@@ -127,7 +128,11 @@ class EcfPayloadBuilder
         return $payload;
     }
 
-    private function base(string $type, string $encf, $expiration, $date, ?string $buyerDocument, ?string $buyerName, $items, array $idDocExtra): array
+    /**
+     * @param  float  $serviceCharge  Propina legal. En el e-CF va como impuesto adicional código 001
+     *                                (tabla CodificacionTipoImpuestos del XSD): en cada ítem y en los totales.
+     */
+    private function base(string $type, string $encf, $expiration, $date, ?string $buyerDocument, ?string $buyerName, $items, array $idDocExtra, float $serviceCharge = 0): array
     {
         $company = CompanySetting::current();
         $rnc = preg_replace('/\D/', '', (string) $company->rnc);
@@ -143,9 +148,10 @@ class EcfPayloadBuilder
         $base16 = $byRate(16)->sum(fn ($i) => $i['total'] - $i['tax']);
         $tax16 = $byRate(16)->sum('tax');
         $exempt = $byRate(0)->sum('total');
-        $total = $items->sum('total');
+        $total = $items->sum('total') + $serviceCharge;
+        $tip = $serviceCharge > 0.004;
 
-        $detail = $items->values()->map(function ($i, $n) {
+        $detail = $items->values()->map(function ($i, $n) use ($tip) {
             // La DGII acepta cantidades con 2 decimales como máximo. En ventas por peso
             // (1.235 lb) se redondea la cantidad y el precio unitario (4 decimales)
             // se recalcula para que cantidad x precio siga dando el mismo monto.
@@ -164,6 +170,7 @@ class EcfPayloadBuilder
                 'UnidadMedidaInterna' => $i['unit'],
                 'PrecioUnitarioItem' => $unitPrice,
                 'DescuentoMonto' => $i['discount'] > 0 ? $this->m($i['discount']) : null,
+                'TablaImpuestoAdicional' => $tip ? ['ImpuestoAdicional' => [['TipoImpuesto' => '001']]] : null,
                 'MontoItem' => $this->m($i['total']),
             ], fn ($v) => $v !== null);
         })->all();
@@ -208,6 +215,12 @@ class EcfPayloadBuilder
                         'TotalITBIS' => $this->m($tax18 + $tax16),
                         'TotalITBIS1' => $base18 > 0 ? $this->m($tax18) : null,
                         'TotalITBIS2' => $base16 > 0 ? $this->m($tax16) : null,
+                        'MontoImpuestoAdicional' => $tip ? $this->m($serviceCharge) : null,
+                        'ImpuestosAdicionales' => $tip ? ['ImpuestoAdicional' => [[
+                            'TipoImpuesto' => '001', // propina legal
+                            'TasaImpuestoAdicional' => $this->m(CompanySetting::current()->service_charge_rate ?: 10),
+                            'OtrosImpuestosAdicionales' => $this->m($serviceCharge),
+                        ]]] : null,
                         'MontoTotal' => $this->m($total),
                     ], fn ($v) => $v !== null),
                 ], fn ($v) => $v !== null), // sin comprador en consumo final
