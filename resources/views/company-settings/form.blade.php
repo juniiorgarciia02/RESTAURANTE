@@ -225,6 +225,48 @@
 
 <div class="card shadow-sm mb-4">
     <div class="card-header bg-white">
+        <h6 class="text-uppercase text-muted mb-0"><i class="fas fa-utensils mr-1"></i> Restaurante</h6>
+    </div>
+    <div class="card-body">
+        <div class="row">
+            <div class="col-md-3 mb-3">
+                <label>Inventario de recetas</label>
+                <select name="inventory_mode" class="form-control">
+                    @foreach (\App\Models\CompanySetting::INVENTORY_MODES as $key => $label)
+                        <option value="{{ $key }}" {{ old('inventory_mode', $companySetting->inventory_mode ?? 'none') === $key ? 'selected' : '' }}>{{ $label }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-md-3 mb-3">
+                <label>Propina legal (%)</label>
+                <input type="number" name="service_charge_rate" class="form-control" min="0" max="100" step="0.01"
+                    value="{{ old('service_charge_rate', $companySetting->service_charge_rate ?? 10) }}">
+            </div>
+            <div class="col-md-3 mb-3">
+                <label>Salida de cocina</label>
+                <select name="kitchen_output" class="form-control">
+                    @foreach (\App\Models\CompanySetting::STATION_OUTPUTS as $key => $label)
+                        <option value="{{ $key }}" {{ old('kitchen_output', $companySetting->kitchen_output ?? 'screen') === $key ? 'selected' : '' }}>{{ $label }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-md-3 mb-3">
+                <label>Salida del bar</label>
+                <select name="bar_output" class="form-control">
+                    @foreach (\App\Models\CompanySetting::STATION_OUTPUTS as $key => $label)
+                        <option value="{{ $key }}" {{ old('bar_output', $companySetting->bar_output ?? 'screen') === $key ? 'selected' : '' }}>{{ $label }}</option>
+                    @endforeach
+                </select>
+            </div>
+        </div>
+        <small class="text-muted">
+            La pantalla de cocina/bar ya funciona. La impresión requiere configurar la impresora local o de red.
+        </small>
+    </div>
+</div>
+
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white">
         <h6 class="text-uppercase text-muted mb-0"><i class="fas fa-lock mr-1"></i> Cierre de período fiscal</h6>
     </div>
     <div class="card-body">

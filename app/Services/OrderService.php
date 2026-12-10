@@ -7,6 +7,7 @@ use App\Models\DiningTable;
 use App\Models\KitchenTicket;
 use App\Models\Modifier;
 use App\Models\Order;
+use App\Models\OrderGuest;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\User;
@@ -40,7 +41,7 @@ class OrderService
                 if (!$table) {
                     throw ValidationException::withMessages(['dining_table_id' => 'Seleccione una mesa.']);
                 }
-                if (Order::open()->where('dining_table_id', $table->id)->exists()) {
+                if ($table->openOrder()->exists() || Order::open()->where('dining_table_id', $table->id)->exists()) {
                     throw ValidationException::withMessages(['dining_table_id' => "La mesa {$table->name} ya tiene una cuenta abierta."]);
                 }
             } elseif ($type === 'delivery' && blank($data['customer_phone'] ?? null)) {
@@ -53,13 +54,29 @@ class OrderService
                 'type' => $type,
                 'dining_table_id' => $table?->id,
                 'waiter_id' => $waiter->id,
-                'guests' => isset($data['guests']) ? max(1, (int) $data['guests']) : null,
+                'guests' => $type === 'dine_in' ? max(1, (int) ($data['guests'] ?? 1)) : (isset($data['guests']) ? max(1, (int) $data['guests']) : null),
                 'customer_name' => $this->clean($data['customer_name'] ?? null),
                 'customer_phone' => $this->clean($data['customer_phone'] ?? null),
                 'delivery_address' => $this->clean($data['delivery_address'] ?? null),
                 'notes' => $this->clean($data['notes'] ?? null),
             ]);
             $order->update(['number' => 'P-' . str_pad((string) $order->id, 6, '0', STR_PAD_LEFT)]);
+
+            if ($table) {
+                DiningTable::whereKey($table->id)->update(['active_order_id' => $order->id]);
+                $order->diningTables()->attach($table->id);
+
+                if (($data['billing_mode'] ?? 'complete') === 'split') {
+                    $guestNames = array_values((array) ($data['guest_names'] ?? []));
+                    for ($position = 1; $position <= (int) $order->guests; $position++) {
+                        OrderGuest::create([
+                            'order_id' => $order->id,
+                            'position' => $position,
+                            'name' => $this->clean($guestNames[$position - 1] ?? null) ?? 'Cliente ' . $position,
+                        ]);
+                    }
+                }
+            }
 
             return $order;
         });
@@ -68,17 +85,18 @@ class OrderService
     /**
      * Agrega platos al pedido (quedan sin enviar hasta send()).
      *
-     * @param  array<int, array{product_id:int, quantity:float, modifier_ids?:int[], notes?:string}>  $items
+     * @param  array<int, array{product_id:int, quantity:float, modifier_ids?:int[], notes?:string, guest_id?:int|null}>  $items
      */
     public function addItems(Order $order, array $items, User $user): Order
     {
-        $this->assertOpen($order);
-
         if ($items === []) {
             throw ValidationException::withMessages(['items' => 'No hay productos para agregar.']);
         }
 
         DB::transaction(function () use ($order, $items, $user) {
+            $order = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+            $this->assertOpen($order);
+
             $products = Product::with(['category', 'modifierGroups.modifiers'])
                 ->whereIn('id', collect($items)->pluck('product_id'))
                 ->get()->keyBy('id');
@@ -95,15 +113,23 @@ class OrderService
                 }
 
                 $modifiers = $this->modifiers($product, array_map('intval', (array) ($row['modifier_ids'] ?? [])), $i);
+                $guestValue = $row['guest_id'] ?? null;
+                $guestId = $guestValue !== null && $guestValue !== '' && $guestValue !== 'shared' ? (int) $guestValue : null;
+
+                if ($guestId !== null && !$order->orderGuests()->whereKey($guestId)->exists()) {
+                    throw ValidationException::withMessages(["items.$i.guest_id" => 'Seleccione un cliente de esta cuenta.']);
+                }
 
                 OrderItem::create([
                     'order_id' => $order->id,
+                    'guest_id' => $guestId,
                     'product_id' => $product->id,
                     'description' => $product->name,
                     'modifiers' => $modifiers ?: null,
                     'notes' => $this->clean($row['notes'] ?? null),
                     'quantity' => $quantity,
                     'unit_price' => round((float) $product->sale_price + collect($modifiers)->sum('price'), 2),
+                    'tax_rate' => $product->tax_rate,
                     'station' => $product->prep_station,
                     'status' => 'pending',
                     'created_by' => $user->id,
@@ -167,6 +193,7 @@ class OrderService
             foreach ($pending->groupBy('station') as $station => $items) {
                 if ($station === 'none') {
                     OrderItem::whereIn('id', $items->pluck('id'))->update(['status' => 'ready', 'sent_at' => now(), 'ready_at' => now()]);
+
                     continue;
                 }
 
@@ -194,6 +221,53 @@ class OrderService
         return $item;
     }
 
+    public function alertWaiter(OrderItem $item, string $type, ?string $note, User $user): OrderItem
+    {
+        return DB::transaction(function () use ($item, $type, $note, $user) {
+            $item = OrderItem::whereKey($item->id)->lockForUpdate()->firstOrFail();
+            $this->assertOpen($item->order);
+
+            if (! array_key_exists($type, OrderItem::KITCHEN_ALERT_TYPES)) {
+                throw ValidationException::withMessages(['alert_type' => 'Seleccione un tipo de aviso válido.']);
+            }
+            if (! in_array($item->status, ['sent', 'preparing'], true) || $item->station === 'none') {
+                throw ValidationException::withMessages(['item' => 'Solo se puede avisar sobre un artículo que cocina esté preparando.']);
+            }
+
+            $item->update([
+                'kitchen_alert_type' => $type,
+                'kitchen_alert_note' => $this->clean($note ?? ''),
+                'kitchen_alerted_at' => now(),
+                'kitchen_alerted_by' => $user->id,
+                'kitchen_alert_acknowledged_at' => null,
+                'kitchen_alert_acknowledged_by' => null,
+            ]);
+
+            return $item->fresh();
+        });
+    }
+
+    public function acknowledgeKitchenAlert(OrderItem $item, User $user): OrderItem
+    {
+        return DB::transaction(function () use ($item, $user) {
+            $item = OrderItem::whereKey($item->id)->lockForUpdate()->firstOrFail();
+            $this->assertOpen($item->order);
+
+            if (blank($item->kitchen_alert_type) || $item->status === 'cancelled') {
+                throw ValidationException::withMessages(['item' => 'Este artículo no tiene un aviso de cocina.']);
+            }
+
+            if (! $item->kitchen_alert_acknowledged_at) {
+                $item->update([
+                    'kitchen_alert_acknowledged_at' => now(),
+                    'kitchen_alert_acknowledged_by' => $user->id,
+                ]);
+            }
+
+            return $item->fresh();
+        });
+    }
+
     /** Toda la comanda lista (botón "Listo" de la pantalla de cocina) */
     public function completeTicket(KitchenTicket $ticket): KitchenTicket
     {
@@ -213,56 +287,61 @@ class OrderService
         KitchenTicket::whereKey($ticketId)->update(['completed_at' => $open ? null : now()]);
     }
 
-    /**
-     * Quitar un plato. Si no se ha enviado, se borra. Si ya fue a cocina, queda anulado con
-     * motivo (necesita permiso: evita que se "pierdan" platos servidos sin cobrar).
-     */
+    /** Retira un plato pendiente o anula uno enviado que cocina todavía no empieza. */
     public function cancelItem(OrderItem $item, ?string $reason, User $user): void
     {
-        $this->assertOpen($item->order);
+        DB::transaction(function () use ($item, $reason, $user) {
+            $item = OrderItem::whereKey($item->id)->lockForUpdate()->firstOrFail();
+            $this->assertOpen($item->order);
 
-        if ((float) $item->paid_quantity > 0) {
-            throw ValidationException::withMessages(['item' => 'Ese plato ya se cobró en parte; no se puede quitar.']);
-        }
+            if ((float) $item->paid_quantity > 0) {
+                throw ValidationException::withMessages(['item' => 'Ese plato ya se cobró en parte; no se puede quitar.']);
+            }
 
-        if ($item->status === 'pending') {
-            $item->delete();
+            if ($item->status === 'pending') {
+                $item->delete();
 
-            return;
-        }
-        if ($item->status === 'cancelled') {
-            return;
-        }
+                return;
+            }
+            if ($item->status === 'cancelled') {
+                return;
+            }
 
-        if (!$user->can('orders.cancel')) {
-            throw ValidationException::withMessages(['item' => 'El plato ya fue enviado. Pida a un supervisor que lo anule.']);
-        }
-        if (blank($reason)) {
-            throw ValidationException::withMessages(['reason' => 'Escriba el motivo de la anulación.']);
-        }
+            $waiterCanCancelWhileWaiting = $item->status === 'sent' && $user->can('orders.take');
+            if (! $user->can('orders.cancel') && ! $waiterCanCancelWhileWaiting) {
+                throw ValidationException::withMessages(['item' => 'Cocina ya comenzó a preparar el plato. Pida a un supervisor que lo anule.']);
+            }
+            if (blank($reason)) {
+                throw ValidationException::withMessages(['reason' => 'Escriba el motivo de la anulación.']);
+            }
 
-        $item->update(['status' => 'cancelled', 'cancelled_at' => now(), 'cancelled_by' => $user->id, 'cancel_reason' => $this->clean($reason)]);
-        $this->refreshTicket($item->kitchen_ticket_id);
+            $item->update(['status' => 'cancelled', 'cancelled_at' => now(), 'cancelled_by' => $user->id, 'cancel_reason' => $this->clean($reason)]);
+            $this->refreshTicket($item->kitchen_ticket_id);
 
-        ActivityLog::record('order.item_cancelled', "Anuló {$item->quantity} x {$item->full_description} de {$item->order->label}. Motivo: {$reason}", $item->order);
+            ActivityLog::record('order.item_cancelled', "Anuló {$item->quantity} x {$item->full_description} de {$item->order->label}. Motivo: {$reason}", $item->order);
+        });
     }
 
     /** Pasar la cuenta a otra mesa libre */
     public function moveToTable(Order $order, int $tableId): Order
     {
-        $this->assertOpen($order);
-
         return DB::transaction(function () use ($order, $tableId) {
+            $order = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+            $this->assertOpen($order);
             $table = DiningTable::whereKey($tableId)->where('active', true)->lockForUpdate()->first();
 
             if (!$table) {
                 throw ValidationException::withMessages(['dining_table_id' => 'Mesa no válida.']);
             }
-            if (Order::open()->where('dining_table_id', $table->id)->whereKeyNot($order->id)->exists()) {
+            if (($table->openOrder()->exists() && $table->active_order_id !== $order->id)
+                || Order::open()->where('dining_table_id', $table->id)->whereKeyNot($order->id)->exists()) {
                 throw ValidationException::withMessages(['dining_table_id' => "La mesa {$table->name} está ocupada. Use \"Juntar cuentas\"."]);
             }
 
+            DiningTable::where('active_order_id', $order->id)->update(['active_order_id' => null]);
+            $order->diningTables()->sync([$table->id]);
             $order->update(['type' => 'dine_in', 'dining_table_id' => $table->id]);
+            DiningTable::whereKey($table->id)->update(['active_order_id' => $order->id]);
 
             return $order;
         });
@@ -271,47 +350,126 @@ class OrderService
     /** Juntar dos cuentas: los platos de $from pasan a $into y $from se cierra */
     public function merge(Order $from, Order $into, User $user): Order
     {
-        $this->assertOpen($from);
-        $this->assertOpen($into);
-
-        if ($from->is($into)) {
+        if ($from->id === $into->id) {
             throw ValidationException::withMessages(['order' => 'Seleccione otra cuenta.']);
-        }
-        if ($from->sales()->exists()) {
-            throw ValidationException::withMessages(['order' => 'Esa cuenta ya tiene pagos; cóbrela por separado.']);
         }
 
         DB::transaction(function () use ($from, $into, $user) {
-            OrderItem::where('order_id', $from->id)->update(['order_id' => $into->id]);
-            KitchenTicket::where('order_id', $from->id)->update(['order_id' => $into->id]);
-            $into->update(['guests' => ($into->guests || $from->guests) ? (int) $into->guests + (int) $from->guests : null]);
-            $from->update(['status' => 'cancelled', 'cancelled_by' => $user->id, 'cancel_reason' => 'Unida a ' . $into->number, 'closed_at' => now()]);
+            $lockedOrders = Order::whereIn('id', [$from->id, $into->id])
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+            $source = $lockedOrders->get($from->id);
+            $destination = $lockedOrders->get($into->id);
+
+            if (!$source || !$destination) {
+                throw ValidationException::withMessages(['order' => 'No se encontró una de las cuentas.']);
+            }
+            $this->assertOpen($source);
+            $this->assertOpen($destination);
+
+            if ($source->type !== 'dine_in' || $destination->type !== 'dine_in') {
+                throw ValidationException::withMessages(['order' => 'Solo se pueden unir cuentas de mesas.']);
+            }
+            if ($source->sales()->exists()) {
+                throw ValidationException::withMessages(['order' => 'Esa cuenta ya tiene pagos; cóbrela por separado.']);
+            }
+
+            $sourceTableIds = $source->diningTables()->pluck('dining_tables.id');
+
+            if ($sourceTableIds->isEmpty() && $source->dining_table_id) {
+                $sourceTableIds->push($source->dining_table_id);
+            }
+
+            $nextGuestPosition = ((int) $destination->orderGuests()->max('position')) + 1;
+            foreach ($source->orderGuests()->orderBy('position')->lockForUpdate()->get() as $guest) {
+                $guest->update([
+                    'order_id' => $destination->id,
+                    'position' => $nextGuestPosition++,
+                ]);
+            }
+
+            $destination->diningTables()->syncWithoutDetaching($sourceTableIds->all());
+            DiningTable::whereIn('id', $sourceTableIds)->update(['active_order_id' => $destination->id]);
+
+            OrderItem::where('order_id', $source->id)->update(['order_id' => $destination->id]);
+            KitchenTicket::where('order_id', $source->id)->update(['order_id' => $destination->id]);
+            $destination->update(['guests' => ($destination->guests || $source->guests) ? (int) $destination->guests + (int) $source->guests : null]);
+            $source->update(['status' => 'cancelled', 'cancelled_by' => $user->id, 'cancel_reason' => 'Unida a ' . $destination->number, 'closed_at' => now()]);
         });
 
-        return $into->fresh('items');
+        return $into->fresh(['items', 'diningTables']);
     }
 
-    /** Cerrar una cuenta sin cobrar (el cliente se fue sin consumir). Solo si no hay nada servido por cobrar. */
+    public function reassignWaiter(Order $order, User $waiter, User $actor, string $reason): Order
+    {
+        if (!$actor->hasRole('Administrador')) {
+            throw new \Illuminate\Auth\Access\AuthorizationException();
+        }
+
+        $reason = trim($reason);
+        if ($reason === '') {
+            throw ValidationException::withMessages(['reason' => 'Indique el motivo del cambio de mesero.']);
+        }
+
+        return DB::transaction(function () use ($order, $waiter, $reason) {
+            $order = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+
+            if ($order->status !== 'open') {
+                throw ValidationException::withMessages(['order' => 'Solo se puede cambiar el mesero de una cuenta abierta.']);
+            }
+
+            $nextWaiter = User::permission('orders.take')
+                ->where('active', true)
+                ->whereKey($waiter->id)
+                ->lockForUpdate()
+                ->first();
+
+            if (!$nextWaiter) {
+                throw ValidationException::withMessages(['waiter_id' => 'Seleccione un usuario activo que pueda tomar pedidos.']);
+            }
+            if ((int) $order->waiter_id === (int) $nextWaiter->id) {
+                throw ValidationException::withMessages(['waiter_id' => 'Ese usuario ya está atendiendo esta cuenta.']);
+            }
+
+            $previousWaiter = $order->waiter;
+            $order->update(['waiter_id' => $nextWaiter->id]);
+            ActivityLog::record(
+                'order.waiter_reassigned',
+                "Reasignó la cuenta {$order->number} de " . ($previousWaiter?->name ?? 'Sin asignar')
+                    . " a {$nextWaiter->name}. Motivo: {$reason}",
+                $order
+            );
+
+            return $order->fresh('waiter');
+        });
+    }
+
+    /** Cierra una cuenta sin cobrar únicamente cuando ya no tiene artículos activos. */
     public function cancel(Order $order, string $reason, User $user): void
     {
-        $this->assertOpen($order);
-
-        $sent = $order->items()->whereNotIn('status', ['pending', 'cancelled'])->exists();
-        if ($sent && !$user->can('orders.cancel')) {
-            throw ValidationException::withMessages(['order' => 'La cuenta tiene platos enviados. Pida a un supervisor que la anule.']);
-        }
-        if ($order->sales()->exists()) {
-            throw ValidationException::withMessages(['order' => 'La cuenta ya tiene pagos: cobre lo que falta.']);
+        $reason = trim($reason);
+        if ($reason === '') {
+            throw ValidationException::withMessages(['reason' => 'Indique el motivo del cierre de la cuenta.']);
         }
 
         DB::transaction(function () use ($order, $reason, $user) {
-            $order->items()->where('status', 'pending')->delete();
-            $order->items()->where('status', '!=', 'cancelled')->update(['status' => 'cancelled', 'cancelled_at' => now(), 'cancelled_by' => $user->id, 'cancel_reason' => $reason]);
-            $order->tickets()->whereNull('completed_at')->update(['completed_at' => now()]);
-            $order->update(['status' => 'cancelled', 'cancelled_by' => $user->id, 'cancel_reason' => $reason, 'closed_at' => now()]);
-        });
+            $order = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+            $this->assertOpen($order);
 
-        ActivityLog::record('order.cancelled', "Anuló la cuenta {$order->label}. Motivo: {$reason}", $order);
+            if ($order->items()->where('status', '!=', 'cancelled')->exists()) {
+                throw ValidationException::withMessages(['order' => 'No se puede cerrar una cuenta con artículos. Retire o anule los productos antes de continuar.']);
+            }
+            if ($order->sales()->exists()) {
+                throw ValidationException::withMessages(['order' => 'La cuenta ya tiene pagos: cobre lo que falta.']);
+            }
+
+            $order->tickets()->whereNull('completed_at')->update(['completed_at' => now()]);
+            DiningTable::where('active_order_id', $order->id)->update(['active_order_id' => null]);
+            $order->update(['status' => 'cancelled', 'cancelled_by' => $user->id, 'cancel_reason' => $reason, 'closed_at' => now()]);
+            ActivityLog::record('order.cancelled', "Anuló la cuenta {$order->label}. Motivo: {$reason}", $order);
+        });
     }
 
     private function assertOpen(Order $order): void

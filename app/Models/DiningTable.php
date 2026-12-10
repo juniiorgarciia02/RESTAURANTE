@@ -10,9 +10,9 @@ class DiningTable extends Model
 
     protected array $uppercase = ['name'];
 
-    protected $fillable = ['dining_area_id', 'name', 'seats', 'sort', 'active'];
+    protected $fillable = ['dining_area_id', 'name', 'seats', 'shape', 'sort', 'active'];
 
-    protected $casts = ['active' => 'boolean', 'seats' => 'integer'];
+    protected $casts = ['active' => 'boolean', 'seats' => 'integer', 'active_order_id' => 'integer'];
 
     public function area()
     {
@@ -24,9 +24,9 @@ class DiningTable extends Model
         return $this->hasMany(Order::class);
     }
 
-    /** Pedido abierto en la mesa (una mesa tiene a lo sumo uno) */
+    /** Pedido abierto compartido por esta mesa, si existe */
     public function openOrder()
     {
-        return $this->hasOne(Order::class)->where('status', 'open');
+        return $this->belongsTo(Order::class, 'active_order_id')->where('status', 'open');
     }
 }

@@ -1,7 +1,7 @@
 # Restaurante: estado y pendientes
 
 Proyecto creado el 2026-11-19 a partir de una copia de SUPERMERCADO (rama `facturacion-electronica`).
-Base de datos: `restaurante` (MySQL de Laragon). Pruebas: `php artisan test` (142 en verde).
+Base de datos: `restaurante` (MySQL de Laragon). Pruebas: `php artisan test` (146 en verde).
 
 ## Hecho (lógica, con pruebas en `tests/Feature/RestaurantOrderTest.php`)
 
@@ -16,13 +16,13 @@ Base de datos: `restaurante` (MySQL de Laragon). Pruebas: `php artisan test` (14
 
 ## Pendiente
 
-1. Pantalla del mesero (celular o tablet): plano de mesas, menú con modificadores, enviar a cocina.
-2. Pantalla de cocina y bar: comandas con actualización automática; impresión automática si `kitchen_output` / `bar_output` = `printer` o `both`.
-3. Caja del restaurante: cuentas abiertas, dividir, propina, NCF, pagos; pre-cuenta impresa.
-4. Configuración: CRUD de áreas y mesas, modificadores, recetas en el producto; opciones de restaurante en Empresa.
-5. Ticket y factura: mostrar la propina legal.
-6. Nota de crédito: devolver la parte de la propina.
+1. Pantalla del mesero (celular o tablet): flujo base listo (mesas, menú, modificadores y envío); falta pulir UX móvil y acciones posteriores.
+2. Pantalla de cocina y bar: pantalla, estados y actualización automática listos; falta conectar impresión física.
+3. Caja del restaurante: cuentas abiertas, división con total recalculado, propina, NCF, pagos y pre-cuenta imprimible listos.
+4. Configuración: creación de áreas/mesas/grupos/opciones, asignación de modificadores a platos y guardado de recetas listos; faltan edición y desactivación de estos registros.
+5. Ticket, PDF y detalle de venta muestran la propina legal.
+6. Nota de crédito: determinar con la contable cómo devolver la parte proporcional de propina y reflejarla correctamente en el e-CF.
 7. Para llevar y delivery; reportes por mesero (ventas y propinas).
 8. Quitar lo que no aplica del supermercado (balanza, presentaciones) del menú.
-9. Confirmar con la contable cómo va la propina en el e-CF (impuesto adicional 001).
+9. Confirmar con la contable cómo va la propina en el e-CF (impuesto adicional 001) y en notas de crédito.
 10. Subir a GitHub (repositorio `restaurante`, pendiente de que el dueño lo cree).

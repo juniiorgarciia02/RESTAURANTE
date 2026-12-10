@@ -14,9 +14,9 @@ return [
     |
     */
 
-    'title' => 'MRGARCIA RD - SUPERMERCADO POS',
+    'title' => 'MRGARCIA RD - RESTAURANTE POS',
     'title_prefix' => '',
-    'title_postfix' => ' | MRGARCIA RD - SUPERMERCADO POS',
+    'title_postfix' => ' | MRGARCIA RD - RESTAURANTE POS',
 
     /*
     |--------------------------------------------------------------------------
@@ -65,7 +65,7 @@ return [
 
     // El nombre completo no cabe en el menú lateral; va completo en el
     // título de la pestaña y en el footer.
-    'logo' => '<b>MRGARCIA RD</b> POS',
+    'logo' => '<b>MRGARCIA RD</b> RESTAURANTE',
     'logo_img' => 'vendor/adminlte/dist/img/AdminLTELogo.png',
     'logo_img_class' => 'brand-image img-circle elevation-3',
     'logo_img_xl' => null,
@@ -348,6 +348,41 @@ return [
             'route' => 'customers.index',
             'icon' => 'fas fa-users',
             'can' => 'customers.manage',
+        ],
+
+        // RESTAURANTE
+        ['header' => 'RESTAURANTE', 'can' => ['orders.take', 'orders.bill', 'kitchen.view', 'dining.manage']],
+        [
+            'text' => 'Pedidos y mesas',
+            'route' => 'restaurant.orders.index',
+            'icon' => 'fas fa-utensils',
+            'icon_color' => 'warning',
+            'can' => 'orders.take',
+        ],
+        [
+            'text' => 'Reservaciones',
+            'route' => 'restaurant.reservations.index',
+            'icon' => 'fas fa-calendar-check',
+            'icon_color' => 'info',
+            'can' => 'orders.take',
+        ],
+        [
+            'text' => 'Caja del restaurante',
+            'route' => 'restaurant.cashier.index',
+            'icon' => 'fas fa-cash-register',
+            'can' => 'orders.bill',
+        ],
+        [
+            'text' => 'Cocina y bar',
+            'route' => 'restaurant.kitchen.index',
+            'icon' => 'fas fa-concierge-bell',
+            'can' => 'kitchen.view',
+        ],
+        [
+            'text' => 'Configuración',
+            'route' => 'restaurant.config.index',
+            'icon' => 'fas fa-sliders-h',
+            'can' => 'dining.manage',
         ],
 
         // CUENTAS

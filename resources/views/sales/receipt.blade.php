@@ -85,6 +85,9 @@
                 <tr><td>Exento</td><td class="r">{{ number_format($row['base'], 2) }}</td></tr>
             @endif
         @endforeach
+        @if ((float) $sale->service_charge > 0)
+            <tr><td>Propina legal</td><td class="r">{{ number_format((float) $sale->service_charge, 2) }}</td></tr>
+        @endif
         <tr class="b big"><td>TOTAL</td><td class="r">RD$ {{ number_format((float) $sale->total, 2) }}</td></tr>
         @php($saved = $sale->total_savings)
         @if ($saved > 0)

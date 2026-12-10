@@ -15,6 +15,9 @@ use App\Http\Controllers\{
     ExpenseController,
     InventoryAdjustmentController,
     InventoryMovementController,
+    KitchenController,
+    RestaurantCashierController,
+    RestaurantConfigurationController,
     NcfSequenceController,
     NotificationController,
     PayableController,
@@ -25,6 +28,7 @@ use App\Http\Controllers\{
     PurchaseController,
     ReceivableController,
     ReportController,
+    RestaurantOrderController,
     RoleController,
     SaleController,
     SupplierController,
@@ -56,6 +60,64 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/quotes', [PosController::class, 'storeQuote'])->name('quotes.store');
         Route::get('/quotes/lookup', [PosController::class, 'lookupQuote'])->name('quotes.lookup');
         Route::post('/sales', [PosController::class, 'store'])->name('store');
+    });
+
+    /* ---------------- Restaurante: pedidos ---------------- */
+    Route::middleware('permission:orders.take')->prefix('restaurant/orders')->name('restaurant.orders.')->group(function () {
+        Route::get('/', [RestaurantOrderController::class, 'index'])->name('index');
+        Route::get('/kitchen-alerts', [RestaurantOrderController::class, 'kitchenAlerts'])->name('kitchen-alerts');
+        Route::post('/', [RestaurantOrderController::class, 'createOrder'])->name('store');
+        Route::get('/{order}', [RestaurantOrderController::class, 'show'])->name('show');
+        Route::patch('/{order}/items/{item}/kitchen-alert/acknowledge', [RestaurantOrderController::class, 'acknowledgeKitchenAlert'])->name('items.kitchen-alert.acknowledge');
+        Route::post('/{order}/cancel', [RestaurantOrderController::class, 'cancel'])->name('cancel');
+        Route::post('/{order}/items', [RestaurantOrderController::class, 'addItem'])->name('items.store');
+        Route::delete('/{order}/items/{item}', [RestaurantOrderController::class, 'removeItem'])->name('items.destroy');
+        Route::patch('/{order}/waiter', [RestaurantOrderController::class, 'reassignWaiter'])->name('waiter.update');
+        Route::post('/{order}/merge', [RestaurantOrderController::class, 'merge'])->name('merge');
+        Route::post('/{order}/send', [RestaurantOrderController::class, 'send'])->name('send');
+        Route::patch('/{order}/delivery', [RestaurantOrderController::class, 'updateDelivery'])->name('delivery.update');
+    });
+
+    /* ---------------- Cocina y bar ---------------- */
+    Route::middleware('permission:kitchen.view')->prefix('restaurant/kitchen')->name('restaurant.kitchen.')->group(function () {
+        Route::get('/', [KitchenController::class, 'index'])->name('index');
+        Route::post('/items/{item}/status', [KitchenController::class, 'itemStatus'])->name('items.status');
+        Route::post('/items/{item}/alert-waiter', [KitchenController::class, 'alertWaiter'])->name('items.alert-waiter');
+        Route::post('/tickets/{ticket}/complete', [KitchenController::class, 'complete'])->name('tickets.complete');
+    });
+
+    /* ---------------- Caja de restaurante ---------------- */
+    Route::middleware('permission:orders.bill')->prefix('restaurant/cashier')->name('restaurant.cashier.')->group(function () {
+        Route::get('/', [RestaurantCashierController::class, 'index'])->name('index');
+        Route::get('/{order}', [RestaurantCashierController::class, 'show'])->name('show');
+        Route::post('/{order}/preview', [RestaurantCashierController::class, 'preview'])->name('preview');
+        Route::get('/{order}/prebill', [RestaurantCashierController::class, 'printPrebill'])->name('prebill');
+        Route::post('/{order}/bill', [RestaurantCashierController::class, 'bill'])->name('bill');
+    });
+
+    /* ---------------- Configuración de restaurante ---------------- */
+    Route::middleware('permission:dining.manage')->prefix('restaurant/config')->name('restaurant.config.')->group(function () {
+        Route::get('/', [RestaurantConfigurationController::class, 'index'])->name('index');
+        Route::post('/areas', [RestaurantConfigurationController::class, 'storeArea'])->name('areas.store');
+        Route::put('/areas/{area}', [RestaurantConfigurationController::class, 'updateArea'])->name('areas.update');
+        Route::post('/tables', [RestaurantConfigurationController::class, 'storeTable'])->name('tables.store');
+        Route::put('/tables/{table}', [RestaurantConfigurationController::class, 'updateTable'])->name('tables.update');
+        Route::post('/modifier-groups', [RestaurantConfigurationController::class, 'storeGroup'])->name('groups.store');
+        Route::put('/modifier-groups/{group}', [RestaurantConfigurationController::class, 'updateGroup'])->name('groups.update');
+        Route::post('/modifiers', [RestaurantConfigurationController::class, 'storeModifier'])->name('modifiers.store');
+        Route::put('/modifiers/{modifier}', [RestaurantConfigurationController::class, 'updateModifier'])->name('modifiers.update');
+        Route::put('/dishes/{product}/modifier-groups', [RestaurantConfigurationController::class, 'syncProductGroups'])->name('dishes.groups.sync');
+        Route::post('/recipes', [RestaurantConfigurationController::class, 'storeRecipe'])->name('recipes.store');
+        Route::delete('/recipes/{recipe}', [RestaurantConfigurationController::class, 'destroyRecipe'])->name('recipes.destroy');
+        Route::put('/dishes/{product}/availability', [RestaurantConfigurationController::class, 'toggleAvailability'])->name('dishes.availability');
+    });
+
+    /* ---------------- Reservaciones ---------------- */
+    Route::middleware('permission:orders.take')->prefix('restaurant/reservations')->name('restaurant.reservations.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\RestaurantReservationController::class, 'index'])->name('index');
+        Route::post('/', [\App\Http\Controllers\RestaurantReservationController::class, 'store'])->name('store');
+        Route::patch('/{reservation}/status', [\App\Http\Controllers\RestaurantReservationController::class, 'updateStatus'])->name('status');
+        Route::delete('/{reservation}', [\App\Http\Controllers\RestaurantReservationController::class, 'destroy'])->name('destroy');
     });
 
     /* ---------------- Turnos de caja ---------------- */

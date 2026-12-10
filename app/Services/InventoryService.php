@@ -7,6 +7,7 @@ use App\Models\InventoryMovement;
 use App\Models\Modifier;
 use App\Models\Product;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Validation\ValidationException;
 
 class InventoryService
 {
@@ -54,28 +55,70 @@ class InventoryService
      */
     public function consumeSale(Product $product, float $quantity, Model $sale, string $description, ?int $userId, array $modifierIds = []): void
     {
-        if (!CompanySetting::current()->tracksInventory() || $quantity <= 0) {
+        $settings = CompanySetting::current();
+
+        if (!$settings->tracksInventory() || $quantity <= 0) {
             return;
         }
 
         if ($product->kind !== 'dish') {
+            $product = Product::whereKey($product->id)->lockForUpdate()->firstOrFail();
+
+            if (!$settings->allow_negative_stock && (float) $product->stock + 0.00005 < $quantity) {
+                throw ValidationException::withMessages([
+                    'items' => "Stock insuficiente de {$product->name} (disponible: {$product->formatQuantity($product->stock)}).",
+                ]);
+            }
+
             $this->move($product, -$quantity, 'sale', $description, $sale, $userId);
 
             return;
         }
 
         $needs = [];
-        foreach ($product->recipeItems as $item) {
+        $recipeItems = $product->recipeItems;
+
+        if ($recipeItems->isEmpty()) {
+            throw ValidationException::withMessages([
+                'items' => "{$product->name}: configure al menos un ingrediente en la receta antes de venderlo con inventario por recetas.",
+            ]);
+        }
+
+        foreach ($recipeItems as $item) {
             $needs[$item->ingredient_id] = ($needs[$item->ingredient_id] ?? 0) + $quantity * (float) $item->quantity;
         }
         foreach (Modifier::whereIn('id', $modifierIds)->whereNotNull('ingredient_id')->get() as $modifier) {
             $needs[$modifier->ingredient_id] = ($needs[$modifier->ingredient_id] ?? 0) + $quantity * (float) $modifier->ingredient_quantity;
         }
 
-        $ingredients = Product::whereIn('id', array_keys($needs))->orderBy('id')->lockForUpdate()->get();
+        $ingredients = Product::whereIn('id', array_keys($needs))
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('id');
+
+        foreach ($needs as $ingredientId => $required) {
+            $ingredient = $ingredients->get($ingredientId);
+            $required = round($required, 4);
+
+            if (!$ingredient) {
+                throw ValidationException::withMessages([
+                    'items' => "{$product->name}: uno de los ingredientes de la receta ya no está disponible.",
+                ]);
+            }
+
+            if (!$settings->allow_negative_stock && (float) $ingredient->stock + 0.00005 < $required) {
+                throw ValidationException::withMessages([
+                    'items' => "Stock insuficiente de {$ingredient->name} (disponible: {$ingredient->formatQuantity($ingredient->stock)}).",
+                ]);
+            }
+        }
+
         foreach ($ingredients as $ingredient) {
-            if ($needs[$ingredient->id] > 0) {
-                $this->move($ingredient, -$needs[$ingredient->id], 'sale', $description . ' (' . $product->name . ')', $sale, $userId);
+            $required = round($needs[$ingredient->id], 4);
+
+            if ($required > 0) {
+                $this->move($ingredient, -$required, 'sale', $description . ' (' . $product->name . ')', $sale, $userId);
             }
         }
     }

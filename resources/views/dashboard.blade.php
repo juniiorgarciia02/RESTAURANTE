@@ -48,6 +48,27 @@
     </div>
 
     <div class="row">
+        <div class="col-md-4 mb-3">
+            <div class="card stat-card border-left-warning shadow-sm h-100"><div class="card-body d-flex justify-content-between align-items-center">
+                <div><div class="stat-label">Cuentas abiertas</div><div class="stat-value">{{ $restaurantStats['open_orders'] }}</div></div>
+                <div class="stat-icon bg-warning-soft text-warning"><i class="fas fa-utensils"></i></div>
+            </div></div>
+        </div>
+        <div class="col-md-4 mb-3">
+            <div class="card stat-card border-left-secondary shadow-sm h-100"><div class="card-body d-flex justify-content-between align-items-center">
+                <div><div class="stat-label">Deliveries abiertos</div><div class="stat-value">{{ $restaurantStats['delivery_orders'] }}</div></div>
+                <div class="stat-icon bg-secondary-soft text-secondary"><i class="fas fa-motorcycle"></i></div>
+            </div></div>
+        </div>
+        <div class="col-md-4 mb-3">
+            <div class="card stat-card border-left-info shadow-sm h-100"><div class="card-body d-flex justify-content-between align-items-center">
+                <div><div class="stat-label">Reservaciones hoy</div><div class="stat-value">{{ $restaurantStats['reservations_today'] }}</div></div>
+                <div class="stat-icon bg-info-soft text-info"><i class="fas fa-calendar-check"></i></div>
+            </div></div>
+        </div>
+    </div>
+
+    <div class="row">
         <div class="col-lg-8 mb-3">
             <div class="card shadow-sm h-100">
                 <div class="card-header bg-white"><h6 class="text-uppercase text-muted mb-0">Ventas últimos 7 días</h6></div>
@@ -80,6 +101,31 @@
                         @empty
                             <tr><td class="text-center text-muted py-4">No hay turnos abiertos.</td></tr>
                         @endforelse
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-lg-7 mb-3">
+            <div class="card shadow-sm h-100">
+                <div class="card-header bg-white"><h6 class="text-uppercase text-muted mb-0">Ventas por mesero hoy</h6></div>
+                <div class="card-body p-0">
+                    <table class="table table-sm mb-0 list-table">
+                        <thead><tr><th>Mesero</th><th class="text-right">Facturas</th><th class="text-right">Propinas</th><th class="text-right">Ventas</th></tr></thead>
+                        <tbody>
+                            @forelse ($waiterStats as $row)
+                                <tr>
+                                    <td>{{ $row->waiter->name ?? 'Sin asignar' }}</td>
+                                    <td class="text-right">{{ $row->sales_count }}</td>
+                                    <td class="text-right">{{ number_format((float) $row->tips, 2) }}</td>
+                                    <td class="text-right font-weight-bold">{{ number_format((float) $row->sales_total, 2) }}</td>
+                                </tr>
+                            @empty
+                                <tr><td colspan="4" class="text-center text-muted py-4">Aún no hay ventas de restaurante.</td></tr>
+                            @endforelse
+                        </tbody>
                     </table>
                 </div>
             </div>

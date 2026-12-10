@@ -128,23 +128,6 @@ class SaleService
 
             $lines = $this->priceLines($rawItems, $products, $pricingCustomer, $user);
 
-            // Stock en unidad base (se suma por producto por si aparece en varias líneas).
-            // Solo si se lleva inventario, y solo de lo que se vende tal cual: un plato no
-            // se deja de vender porque el sistema crea que falta un ingrediente.
-            if (!$settings->allow_negative_stock && $settings->tracksInventory()) {
-                collect($lines)->filter(fn ($l) => $l['product']->kind === 'direct')
-                    ->groupBy(fn ($l) => $l['product']->id)->each(function ($group) {
-                    $product = $group->first()['product'];
-                    $needed = round($group->sum('baseQuantity'), 4);
-
-                    if ((float) $product->stock + 0.00005 < $needed) {
-                        throw ValidationException::withMessages([
-                            'items' => "Stock insuficiente de {$product->name} (disponible: {$product->formatQuantity($product->stock)}).",
-                        ]);
-                    }
-                });
-            }
-
             $total = round(collect($lines)->sum('total'), 2);
             $tax = round(collect($lines)->sum('tax'), 2);
             $subtotal = round(collect($lines)->sum('subtotal'), 2);
@@ -272,7 +255,7 @@ class SaleService
                     'promotion_id' => $line['promotion']?->id,
                     'savings' => $line['savings'],
                     'discount' => $line['discount'],
-                    'tax_rate' => $product->tax_rate,
+                    'tax_rate' => $line['taxRate'] ?? $product->tax_rate,
                     'subtotal' => $line['subtotal'],
                     'tax' => $line['tax'],
                     'total' => $line['total'],
@@ -415,14 +398,17 @@ class SaleService
                     throw ValidationException::withMessages(["items.$index" => 'No tiene permiso para aplicar descuentos.']);
                 }
 
+                $taxRate = (float) ($raw['tax_rate'] ?? $product->tax_rate);
+
                 $lines[] = [
                     'product' => $product, 'option' => $option, 'quantity' => $quantity, 'baseQuantity' => $quantity,
                     'unitPrice' => $unitPrice, 'promotion' => null, 'priceSource' => 'order', 'priceLabel' => null,
                     'savings' => 0.0, 'manualDiscount' => $manualDiscount, 'regularPrice' => $unitPrice,
+                    'taxRate' => $taxRate,
                     'description' => mb_substr((string) ($raw['description'] ?? $product->name), 0, 255),
                     'orderItemId' => $raw['order_item_id'] ?? null,
                     'modifierIds' => array_map('intval', (array) ($raw['modifier_ids'] ?? [])),
-                ] + self::calculateLine($quantity, $unitPrice, (float) $product->tax_rate, $manualDiscount);
+                ] + self::calculateLine($quantity, $unitPrice, $taxRate, $manualDiscount);
 
                 continue;
             }
@@ -685,10 +671,29 @@ class SaleService
                     \App\Models\OrderItem::whereKey($item->order_item_id)->decrement('paid_quantity', (float) $item->quantity);
                 }
             }
-            // El pedido se reabre (si su mesa no tiene ya otra cuenta abierta)
-            $order = $sale->order_id ? \App\Models\Order::whereKey($sale->order_id)->where('status', 'closed')->first() : null;
-            if ($order && !($order->dining_table_id && \App\Models\Order::open()->where('dining_table_id', $order->dining_table_id)->exists())) {
+            // Reabrir toda la cuenta compartida solo si ninguna de sus mesas fue ocupada entretanto.
+            $order = $sale->order_id
+                ? \App\Models\Order::whereKey($sale->order_id)->where('status', 'closed')->lockForUpdate()->first()
+                : null;
+            if ($order) {
+                $tableIds = $order->diningTables()->pluck('dining_tables.id');
+                if ($tableIds->isEmpty() && $order->dining_table_id) {
+                    $tableIds->push($order->dining_table_id);
+                }
+
+                $hasOccupiedTable = \App\Models\DiningTable::whereIn('id', $tableIds)
+                    ->whereNotNull('active_order_id')
+                    ->where('active_order_id', '!=', $order->id)
+                    ->lockForUpdate()
+                    ->exists();
+                if ($hasOccupiedTable) {
+                    throw ValidationException::withMessages([
+                        'sale' => 'No se puede anular esta factura porque una de las mesas de la cuenta ya tiene otra cuenta abierta.',
+                    ]);
+                }
+
                 $order->update(['status' => 'open', 'closed_at' => null]);
+                \App\Models\DiningTable::whereIn('id', $tableIds)->update(['active_order_id' => $order->id]);
             }
 
             foreach ($sale->payments as $payment) {

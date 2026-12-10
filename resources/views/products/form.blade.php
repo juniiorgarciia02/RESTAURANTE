@@ -96,6 +96,23 @@
                                     @endforeach
                                 </select>
                             </div>
+                            <div class="form-group col-md-3">
+                                <label>Tipo restaurante</label>
+                                <select name="kind" class="form-control">
+                                    @foreach (\App\Models\Product::KINDS as $key => $label)
+                                        <option value="{{ $key }}" {{ old('kind', $product->kind ?? 'direct') === $key ? 'selected' : '' }}>{{ $key === 'dish' ? 'Plato' : ($key === 'ingredient' ? 'Insumo' : 'Directo') }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div class="form-group col-md-3">
+                                <label>Estación</label>
+                                <select name="station" class="form-control">
+                                    <option value="">De la categoría</option>
+                                    @foreach (\App\Models\ProductCategory::STATIONS as $key => $label)
+                                        <option value="{{ $key }}" {{ old('station', $product->station) === $key ? 'selected' : '' }}>{{ $label }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
                         </div>
 
                         <div class="bg-light rounded p-2 small" id="priceInfo"></div>

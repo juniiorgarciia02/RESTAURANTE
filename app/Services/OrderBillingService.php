@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\CashSession;
 use App\Models\CompanySetting;
+use App\Models\DiningTable;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Sale;
@@ -29,14 +30,15 @@ class OrderBillingService
      * @param  array<int, array{order_item_id:int, quantity:float}>|null  $lines  null = todo lo pendiente
      * @return array{lines: array, subtotal: float, tax: float, service_charge: float, service_rate: float, total: float}
      */
-    public function preview(Order $order, ?array $lines = null, bool $withServiceCharge = true): array
+    public function preview(Order $order, ?array $lines = null, bool $withServiceCharge = true, ?int $guestId = null): array
     {
-        $selected = $this->selection($order, $lines);
+        $selected = $this->selection($order, $lines, $guestId);
         $rate = $withServiceCharge ? (float) CompanySetting::current()->service_charge_rate : 0.0;
 
         $rows = [];
         foreach ($selected as [$item, $quantity]) {
-            $calc = SaleService::calculateLine($quantity, (float) $item->unit_price, (float) $item->product->tax_rate);
+            $taxRate = (float) ($item->tax_rate ?? $item->product->tax_rate);
+            $calc = SaleService::calculateLine($quantity, (float) $item->unit_price, $taxRate);
             $rows[] = ['item' => $item, 'quantity' => $quantity] + $calc;
         }
 
@@ -75,13 +77,17 @@ class OrderBillingService
 
             // Bloquear las líneas: dos cajas no pueden cobrar el mismo plato
             OrderItem::where('order_id', $order->id)->lockForUpdate()->get();
-            $selected = $this->selection($order->load('items.product'), $data['lines'] ?? null);
+            $guestId = isset($data['guest_id']) && $data['guest_id'] !== '' ? (int) $data['guest_id'] : null;
+            $order->load(['items.product', 'orderGuests']);
+            $selected = $this->selection($order, $data['lines'] ?? null, $guestId);
+            $guest = $guestId ? $order->orderGuests->firstWhere('id', $guestId) : null;
 
             $sale = $this->sales->createForOrder([
                 'items' => array_map(fn ($s) => [
                     'product_id' => $s[0]->product_id,
                     'quantity' => $s[1],
                     'order_price' => (float) $s[0]->unit_price,
+                    'tax_rate' => (float) ($s[0]->tax_rate ?? $s[0]->product->tax_rate),
                     'description' => $s[0]->full_description,
                     'order_item_id' => $s[0]->id,
                     'modifier_ids' => collect($s[0]->modifiers ?? [])->pluck('id')->all(),
@@ -89,7 +95,7 @@ class OrderBillingService
                 'payments' => $data['payments'] ?? [],
                 'ncf_type' => $data['ncf_type'] ?? null,
                 'customer_id' => $data['customer_id'] ?? null,
-                'customer_name' => $data['customer_name'] ?? $order->customer_name,
+                'customer_name' => filled($data['customer_name'] ?? null) ? $data['customer_name'] : ($guest?->name ?? $order->customer_name),
                 'customer_document_type' => $data['customer_document_type'] ?? null,
                 'customer_document_number' => $data['customer_document_number'] ?? null,
                 'order_id' => $order->id,
@@ -107,6 +113,7 @@ class OrderBillingService
 
             if (!$remaining) {
                 $order->update(['status' => 'closed', 'closed_at' => now()]);
+                DiningTable::where('active_order_id', $order->id)->update(['active_order_id' => null]);
             }
 
             return $sale;
@@ -118,9 +125,17 @@ class OrderBillingService
      *
      * @return array<int, array{0: OrderItem, 1: float}>
      */
-    private function selection(Order $order, ?array $lines): array
+    private function selection(Order $order, ?array $lines, ?int $guestId = null): array
     {
         $items = $order->items->where('status', '!=', 'cancelled')->keyBy('id');
+
+        if ($guestId !== null) {
+            if (!$order->orderGuests()->whereKey($guestId)->exists()) {
+                throw ValidationException::withMessages(['guest_id' => 'Seleccione un cliente de esta cuenta.']);
+            }
+
+            $items = $items->where('guest_id', $guestId);
+        }
 
         if ($lines === null) {
             $selected = $items->filter(fn (OrderItem $i) => $i->pending_quantity > 0)

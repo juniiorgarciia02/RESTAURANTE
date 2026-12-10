@@ -88,6 +88,9 @@
             <tr><td>ITBIS {{ $rate }}%</td><td class="r">{{ number_format($row['tax'], 2) }}</td></tr>
         @endif
     @endforeach
+    @if ((float) $sale->service_charge > 0)
+        <tr><td>Propina legal</td><td class="r">{{ number_format((float) $sale->service_charge, 2) }}</td></tr>
+    @endif
     <tr class="grand"><td>TOTAL RD$</td><td class="r">{{ number_format((float) $sale->total, 2) }}</td></tr>
 </table>
 

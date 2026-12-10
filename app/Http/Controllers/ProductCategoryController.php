@@ -33,6 +33,7 @@ class ProductCategoryController extends Controller
         $request->validate([
             'name' => ['required', 'string', 'max:100', \Illuminate\Validation\Rule::unique('product_categories', 'name')->ignore($category?->id)],
             'description' => 'nullable|string|max:500',
+            'station' => ['nullable', 'in:kitchen,bar,none'],
         ], [
             'name.required' => 'Escriba el nombre de la categoría.',
             'name.unique' => 'Ya existe una categoría con ese nombre.',
@@ -47,6 +48,7 @@ class ProductCategoryController extends Controller
 
             'name' => $request->name,
             'description' => $request->description,
+            'station' => $request->input('station', 'kitchen'),
             'active' => $request->has('active')
 
         ]);
@@ -79,6 +81,7 @@ class ProductCategoryController extends Controller
 
             'name' => $request->name,
             'description' => $request->description,
+            'station' => $request->input('station', 'kitchen'),
             'active' => $request->has('active')
 
         ]);

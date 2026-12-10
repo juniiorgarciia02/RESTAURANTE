@@ -25,6 +25,8 @@ class ProductCategory extends Model
         'sort',
     ];
 
+    protected $casts = ['active' => 'boolean'];
+
     public function products()
     {
         return $this->hasMany(

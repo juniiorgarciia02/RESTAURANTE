@@ -1,7 +1,8 @@
-# Sistema de Supermercado
+# Sistema de Restaurante y Punto de Venta
 
-Punto de venta e inventario para supermercado en República Dominicana, con
-comprobantes fiscales (NCF) y preparado para facturación electrónica (e-CF).
+Sistema para operar restaurante en República Dominicana: mesas, pedidos,
+comandas de cocina/bar, caja, inventario por recetas y comprobantes fiscales
+(NCF), preparado para facturación electrónica (e-CF).
 
 Laravel 12 · PHP 8.2 · MySQL 8 · AdminLTE 3
 
@@ -9,7 +10,7 @@ Laravel 12 · PHP 8.2 · MySQL 8 · AdminLTE 3
 
 ```bash
 composer install
-cp .env.example .env        # ajustar DB_* (MySQL, base "supermercado")
+cp .env.example .env        # ajustar DB_* (MySQL, base "restaurante")
 php artisan key:generate
 php artisan migrate --seed
 php artisan db:seed --class=DemoDataSeeder   # opcional: datos de demostración
@@ -25,10 +26,22 @@ fuera de local se toma de `ADMIN_DEFAULT_PASSWORD` o se genera una aleatoria):
 |---|---|
 | admin@admin.com | Administrador |
 | cajero@supermercado.local | Cajero |
+| (crear desde Usuarios) | Mesero / Cocina |
 
 Pruebas: `php artisan test`
 
-## Flujo de trabajo
+## Restaurante
+
+1. El administrador configura áreas/mesas, categorías, platos, recetas y modificadores.
+2. El mesero abre una mesa o cuenta para llevar/delivery, agrega productos y envía la comanda.
+3. Cocina/bar avanza cada producto a "Preparando" y "Listo".
+4. Caja cobra la cuenta completa o selecciona cantidades para dividirla; la propina legal se calcula sobre la base sin ITBIS.
+5. Se puede imprimir una pre-cuenta desde caja. Las comandas requieren integración con una impresora física antes de usar esa opción en producción.
+
+La aplicación también conserva funciones heredadas de punto de venta e inventario
+(compras, suplidores, kardex, cierres y reportes).
+
+## Flujo de inventario y caja
 
 1. **Administrador**: configura la empresa (RNC, NCF), crea las cajas
    (Caja 1, Caja 2...), categorías, productos y usuarios.
@@ -68,6 +81,9 @@ Pruebas: `php artisan test`
 | Administrador | Todo |
 
 Los permisos se pueden ajustar en *Roles y Permisos*.
+
+El acceso a *Pedidos y mesas*, *Caja del restaurante*, *Cocina y bar* y
+*Configuración* depende de los permisos de restaurante asignados a cada rol.
 
 ## Devoluciones y cuentas
 

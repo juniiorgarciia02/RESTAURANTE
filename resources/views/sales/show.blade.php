@@ -111,6 +111,9 @@
                             <div class="d-flex justify-content-between text-muted"><span>ITBIS {{ $rate }}%</span><span>{{ number_format($row['tax'], 2) }}</span></div>
                         @endif
                     @endforeach
+                    @if ((float) $sale->service_charge > 0)
+                        <div class="d-flex justify-content-between text-muted"><span>Propina legal</span><span>{{ number_format((float) $sale->service_charge, 2) }}</span></div>
+                    @endif
                     <div class="d-flex justify-content-between h4 font-weight-bold mt-2 border-top pt-2">
                         <span>Total</span><span>RD$ {{ number_format((float) $sale->total, 2) }}</span>
                     </div>

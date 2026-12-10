@@ -215,6 +215,8 @@ class ProductController extends Controller
             'wholesale_min_qty' => 'nullable|numeric|min:0',
             'cost_price' => 'nullable|numeric|min:0',
             'tax_rate' => 'required|in:0,16,18',
+            'kind' => 'nullable|in:dish,direct,ingredient',
+            'station' => 'nullable|in:kitchen,bar,none',
             'min_stock' => 'nullable|numeric|min:0',
             'initial_stock' => 'nullable|numeric|min:0',
         ], [
@@ -242,6 +244,8 @@ class ProductController extends Controller
         $data['min_stock'] = $data['min_stock'] ?? 0;
         $data['allow_price_change'] = $request->boolean('allow_price_change');
         $data['active'] = $request->boolean('active');
+        $data['kind'] = $data['kind'] ?? 'direct';
+        $data['station'] = $data['station'] ?? null;
 
         return $data;
     }

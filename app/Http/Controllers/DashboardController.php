@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\CashSession;
+use App\Models\Order;
 use App\Models\Product;
+use App\Models\RestaurantReservation;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use Illuminate\Support\Facades\DB;
@@ -71,6 +73,26 @@ class DashboardController extends Controller
             ->limit(10)
             ->get();
 
-        return view('dashboard', compact('todayStats', 'openSessions', 'lowStockProducts', 'lowStockCount', 'salesTrend', 'topProducts'));
+        $waiterStats = Sale::where('status', 'completed')
+            ->whereNotNull('waiter_id')
+            ->whereDate('created_at', today())
+            ->selectRaw('waiter_id, COUNT(*) as sales_count, SUM(total) as sales_total, SUM(service_charge) as tips')
+            ->groupBy('waiter_id')
+            ->with('waiter')
+            ->orderByDesc('sales_total')
+            ->get();
+
+        $restaurantStats = [
+            'open_orders' => Order::open()->count(),
+            'delivery_orders' => Order::open()->where('type', 'delivery')->count(),
+            'reservations_today' => RestaurantReservation::whereDate('reservation_at', today())
+                ->whereIn('status', ['reserved', 'seated'])
+                ->count(),
+        ];
+
+        return view('dashboard', compact(
+            'todayStats', 'openSessions', 'lowStockProducts', 'lowStockCount', 'salesTrend',
+            'topProducts', 'waiterStats', 'restaurantStats'
+        ));
     }
 }

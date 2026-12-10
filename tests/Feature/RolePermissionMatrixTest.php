@@ -8,8 +8,11 @@ use App\Models\CompanySetting;
 use App\Models\CreditNote;
 use App\Models\Customer;
 use App\Models\CustomerPayment;
+use App\Models\DiningArea;
+use App\Models\DiningTable;
 use App\Models\ExpenseCategory;
 use App\Models\NcfSequence;
+use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\Purchase;
@@ -48,6 +51,13 @@ class RolePermissionMatrixTest extends TestCase
         $category = ProductCategory::create(['name' => 'General']);
         $product = Product::create(['category_id' => $category->id, 'name' => 'Refresco', 'barcode' => '746000001', 'sale_price' => 118, 'tax_rate' => 18, 'stock' => 100, 'cost_price' => 80]);
         $product->presentations()->create(['name' => 'Caja', 'factor' => 24]);
+        $table = DiningTable::create(['dining_area_id' => DiningArea::create(['name' => 'Salón'])->id, 'name' => '1']);
+        $order = app(\App\Services\OrderService::class)->open([
+            'type' => 'dine_in', 'dining_table_id' => $table->id,
+        ], $admin);
+        app(\App\Services\OrderService::class)->addItems($order, [
+            ['product_id' => $product->id, 'quantity' => 1],
+        ], $admin);
         $customer = Customer::create(['full_name' => 'Colmado', 'document_type' => 'rnc', 'document_number' => '130000001', 'credit_limit' => 5000, 'credit_days' => 30]);
         $supplier = Supplier::create(['name' => 'Distribuidora', 'document_number' => '101000001']);
         $expenseCategory = ExpenseCategory::create(['name' => 'Generales']);
@@ -95,6 +105,7 @@ class RolePermissionMatrixTest extends TestCase
                 'name' => 'Oferta', 'product_id' => $product->id, 'type' => 'price', 'price' => 99,
                 'starts_at' => today(), 'ends_at' => today()->addWeek(),
             ])->id,
+            'order' => $order->id,
         ];
 
         // Rutas GET autenticadas de la aplicación (sin las de auth/perfil de Breeze)
@@ -156,6 +167,8 @@ class RolePermissionMatrixTest extends TestCase
         }
         $this->assertSame(403, $results['Cajero']['sales.receipt'], 'El cajero no debe ver recibos de ventas ajenas');
         $this->assertSame(200, $results['Cajero']['pos.index']);
+        $this->assertSame(403, $results['Cajero']['restaurant.orders.show']);
+        $this->assertSame(403, $results['Supervisor']['restaurant.orders.show']);
 
         // Inventario: productos y compras sí; caja, ventas y administración no
         foreach (['products.index', 'purchases.index', 'inventory-movements.index'] as $name) {

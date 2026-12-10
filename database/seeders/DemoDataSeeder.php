@@ -6,6 +6,8 @@ use App\Models\CashRegister;
 use App\Models\CashSession;
 use App\Models\CompanySetting;
 use App\Models\Customer;
+use App\Models\DiningArea;
+use App\Models\DiningTable;
 use App\Models\NcfSequence;
 use App\Models\Product;
 use App\Models\ProductCategory;
@@ -55,6 +57,17 @@ class DemoDataSeeder extends Seeder
                 'range_from' => 1, 'range_to' => NcfSequence::isElectronic($type) ? 5000 : 500, 'next_number' => 1,
                 'expiration_date' => now()->addYear()->endOfYear(), 'active' => true, 'created_by' => $admin->id,
             ]);
+        }
+
+        $area = DiningArea::firstOrCreate(
+            ['name' => 'SALÓN PRINCIPAL'],
+            ['sort' => 1, 'active' => true]
+        );
+        foreach (range(1, 10) as $number) {
+            DiningTable::firstOrCreate(
+                ['dining_area_id' => $area->id, 'name' => (string) $number],
+                ['seats' => 4, 'sort' => $number, 'active' => true]
+            );
         }
 
         CashRegister::firstOrCreate(['code' => 'C02'], ['name' => 'Caja 2', 'active' => true]);

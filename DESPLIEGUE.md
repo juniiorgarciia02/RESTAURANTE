@@ -1,6 +1,6 @@
-# Despliegue en servidor
+# Despliegue del sistema de restaurante
 
-Guía para instalar el sistema en el servidor del supermercado (Linux recomendado;
+Guía para instalar el sistema en el servidor del restaurante (Linux recomendado;
 también funciona en Windows con Laragon).
 
 ## Requisitos
@@ -15,8 +15,8 @@ también funciona en Windows con Laragon).
 ## Instalación
 
 ```bash
-git clone <repositorio> supermercado
-cd supermercado
+git clone <repositorio> restaurante
+cd restaurante
 composer install --no-dev --optimize-autoloader
 
 cp .env.example .env
@@ -48,21 +48,22 @@ Reintenta los e-CF en contingencia y consulta su estado cada minuto.
 Linux (`crontab -e` del usuario del servidor web):
 
 ```
-* * * * * cd /ruta/supermercado && php artisan schedule:run >> /dev/null 2>&1
+* * * * * cd /ruta/restaurante && php artisan schedule:run >> /dev/null 2>&1
 ```
 
 Windows: Programador de tareas, cada 1 minuto:
-`php C:\ruta\supermercado\artisan schedule:run`
+`php C:\ruta\restaurante\artisan schedule:run`
 
 ## Después de instalar
 
 1. Entrar con `admin@admin.com` y la clave de `ADMIN_DEFAULT_PASSWORD`; cambiarla.
-2. *Empresa*: razón social, RNC, dirección, NCF, etiquetas de balanza.
+2. *Empresa*: razón social, RNC, dirección, NCF y opciones del restaurante.
 3. *Comprobantes (NCF)*: registrar los rangos autorizados (B01, B02, B04... o E31, E32, E34).
 4. *Cajas*: crear las cajas físicas.
 5. *Usuarios*: crear cajeros y supervisores.
-6. *Productos > Importar desde Excel*: cargar el catálogo.
-7. Para e-CF: *Empresa* > conector PSFE (URL y clave), ambiente "Pruebas"
+6. *Configuración del restaurante*: crear áreas, mesas, grupos de modificadores y asignarlos a platos.
+7. *Productos*: crear platos/bebidas/insumos, definir estaciones y cargar recetas.
+8. Para e-CF: *Empresa* > conector PSFE (URL y clave), ambiente "Pruebas"
    hasta completar la certificación; luego "Producción".
 
 ## Actualizar a una nueva versión

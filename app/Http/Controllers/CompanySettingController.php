@@ -56,6 +56,10 @@ class CompanySettingController extends Controller
             'ecf_certificate' => 'nullable|file|max:100',
             'ecf_certificate_password' => 'nullable|string|max:200',
             'closed_until' => 'nullable|date|before:today',
+            'inventory_mode' => 'nullable|in:none,recipes',
+            'service_charge_rate' => 'nullable|numeric|min:0|max:100',
+            'kitchen_output' => 'nullable|in:screen,printer,both',
+            'bar_output' => 'nullable|in:screen,printer,both',
         ], [
             'closed_until.before' => 'Solo se pueden cerrar períodos pasados (la fecha debe ser anterior a hoy).',
             'ecf_api_url.required_if' => 'Indique la URL de la API del PSFE.',
@@ -88,6 +92,10 @@ class CompanySettingController extends Controller
         $data['scale_item_code_length'] = $data['scale_item_code_length'] ?? 5;
         $data['scale_value_type'] = $data['scale_value_type'] ?? 'weight';
         $data['scale_value_decimals'] = $data['scale_value_decimals'] ?? 3;
+        $data['inventory_mode'] = $data['inventory_mode'] ?? 'none';
+        $data['service_charge_rate'] = $data['service_charge_rate'] ?? 10;
+        $data['kitchen_output'] = $data['kitchen_output'] ?? 'screen';
+        $data['bar_output'] = $data['bar_output'] ?? 'screen';
 
         if ($data['ecf_enabled'] && !$data['ncf_enabled']) {
             $data['ncf_enabled'] = true; // e-CF implica facturar con comprobante

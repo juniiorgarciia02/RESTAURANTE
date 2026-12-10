@@ -56,6 +56,14 @@
                             <label>Descripción <span class="text-muted font-weight-normal">(opcional)</span></label>
                             <textarea id="description" name="description" class="form-control text-upper" maxlength="500" rows="3">{{ old('description', $productCategory->description) }}</textarea>
                         </div>
+                        <div class="mb-3">
+                            <label>Estación del restaurante</label>
+                            <select name="station" class="form-control">
+                                @foreach (\App\Models\ProductCategory::STATIONS as $key => $label)
+                                    <option value="{{ $key }}" {{ old('station', $productCategory->station ?? 'kitchen') === $key ? 'selected' : '' }}>{{ $label }}</option>
+                                @endforeach
+                            </select>
+                        </div>
 
                         <div class="custom-control custom-switch">
                             <input type="checkbox" class="custom-control-input" id="active" name="active" value="1"

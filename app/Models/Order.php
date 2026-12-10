@@ -16,17 +16,37 @@ class Order extends Model
         'delivery' => 'Delivery',
     ];
 
-    protected $fillable = [
-        'number', 'type', 'dining_table_id', 'waiter_id', 'guests', 'customer_name', 'customer_phone',
-        'delivery_address', 'notes', 'status', 'closed_at', 'cancelled_by', 'cancel_reason',
+    public const DELIVERY_STATUSES = [
+        'preparing' => 'En preparación',
+        'ready' => 'Listo para entregar',
+        'dispatched' => 'En ruta',
+        'delivered' => 'Entregado',
+        'cancelled' => 'Cancelado',
     ];
 
-    protected $casts = ['closed_at' => 'datetime', 'guests' => 'integer'];
+    protected $fillable = [
+        'number', 'type', 'dining_table_id', 'waiter_id', 'guests', 'customer_name', 'customer_phone',
+        'delivery_address', 'delivery_status', 'courier_name', 'estimated_delivery_at',
+        'notes', 'status', 'closed_at', 'cancelled_by', 'cancel_reason',
+    ];
+
+    protected $casts = [
+        'closed_at' => 'datetime',
+        'estimated_delivery_at' => 'datetime',
+        'guests' => 'integer',
+    ];
 
     /** (No se llama "table": choca con la propiedad $table de Eloquent) */
     public function diningTable()
     {
         return $this->belongsTo(DiningTable::class, 'dining_table_id');
+    }
+
+    public function diningTables()
+    {
+        return $this->belongsToMany(DiningTable::class, 'order_dining_table')
+            ->withTimestamps()
+            ->orderBy('dining_tables.id');
     }
 
     public function waiter()
@@ -37,6 +57,11 @@ class Order extends Model
     public function items()
     {
         return $this->hasMany(OrderItem::class)->orderBy('id');
+    }
+
+    public function orderGuests()
+    {
+        return $this->hasMany(OrderGuest::class)->orderBy('position');
     }
 
     /** Lo que sigue en la cuenta (sin lo anulado) */
@@ -55,16 +80,27 @@ class Order extends Model
         return $this->hasMany(KitchenTicket::class);
     }
 
+    public function activityLogs()
+    {
+        return $this->morphMany(ActivityLog::class, 'subject');
+    }
+
     public function scopeOpen($query)
     {
         return $query->where('status', 'open');
     }
 
-    /** "Mesa 4", "Para llevar #12 (Juan)" */
+    /** "Mesa 4", "Mesas unidas en 1, 2", or "Para llevar #12 (Juan)" */
     public function getLabelAttribute(): string
     {
         if ($this->type === 'dine_in' && $this->diningTable) {
-            return 'Mesa ' . $this->diningTable->name;
+            $tableNames = $this->diningTables->pluck('name');
+
+            if ($tableNames->count() > 1) {
+                return 'Mesas unidas en ' . $tableNames->implode(', ');
+            }
+
+            return 'Mesa ' . ($tableNames->first() ?? $this->diningTable->name);
         }
 
         return (self::TYPES[$this->type] ?? $this->type) . ' ' . $this->number . ($this->customer_name ? ' (' . $this->customer_name . ')' : '');
